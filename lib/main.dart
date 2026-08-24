@@ -401,15 +401,16 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
                           'com.example.flutter_gps_ar_fusion_app',
                     ),
                     // The Blue Line (Fused Path)
-                    PolylineLayer(
-                      polylines: [
-                        Polyline(
-                          points: _pathHistory,
-                          strokeWidth: 4.0,
-                          color: Colors.blue,
-                        ),
-                      ],
-                    ),
+                    if (_pathHistory.isNotEmpty)
+                      PolylineLayer(
+                        polylines: [
+                          Polyline(
+                            points: _pathHistory,
+                            strokeWidth: 4.0,
+                            color: Colors.blue,
+                          ),
+                        ],
+                      ),
                     // The Current Position Marker (Red Dot)
                     if (_fusedPosition != null)
                       MarkerLayer(
