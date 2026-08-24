@@ -46,6 +46,11 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
     'com.example.flutter_high_accuracy_gps_app/ar',
   );
 
+  // MethodChannel for native sensor data
+  static const _sensorChannel = MethodChannel(
+    'com.example.flutter_high_accuracy_gps_app/sensors',
+  );
+
   // --- State Variables ---
   String _arStatus = "Initializing ARCore...";
   Position? _rawGpsPosition;
@@ -68,10 +73,47 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
   double _currentHeading = 0.0;
   StreamSubscription<CompassEvent>? _compassSubscription;
 
+  // Define your fixed stride (e.g., 0.75 meters)
+  final double _fixedStrideLength = 0.75;
+
   @override
   void initState() {
     super.initState();
     _initializeServices();
+
+    // Listen for native step events
+    _sensorChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onStepDetected') {
+        _handleStepDetected();
+      }
+    });
+  }
+
+  void _handleStepDetected() {
+    // If ARCore is tracking perfectly, ignore the step counter
+    //if (_arStatus == "AR Tracking Active") return;
+    if (!_isKalmanInitialized) return;
+
+    // Use compass heading (radians)
+    double headingRad = (pi / 180.0) * _currentHeading;
+
+    // Calculate deltas using the fixed stride
+    final deltaNorth = _fixedStrideLength * cos(headingRad);
+    final deltaEast = _fixedStrideLength * sin(headingRad);
+
+    // Temporarily increase process noise (_q) here if desired
+    // to reflect lower confidence in the step distance compared to ARCore
+
+    // Feed to Kalman Filter
+    _kalmanFilter.predict(deltaNorth: deltaNorth, deltaEast: deltaEast);
+    final state = _kalmanFilter.getState();
+
+    _updatePathAndMap(state[0], state[2]);
+
+    setState(() {
+      _fusedPosition = KalmanPosition(state[0], state[2]);
+      _arStatus = "Fallback: Pedometer Tracking";
+    });
   }
 
   Future<void> _initializeServices() async {
@@ -110,17 +152,25 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
       cameraStatus = await Permission.camera.request();
     }
 
-    // Update state ONLY if both are granted
+    // Request Activity Recognition (for step counting)
+    var activityStatus = await Permission.activityRecognition.status;
+    if (activityStatus.isDenied) {
+      activityStatus = await Permission.activityRecognition.request();
+    }
+
+    // Update state ONLY if all are granted
     if (locationPermission != LocationPermission.denied &&
         locationPermission != LocationPermission.deniedForever &&
-        cameraStatus.isGranted) {
+        cameraStatus.isGranted &&
+        activityStatus.isGranted) {
       setState(() {
         _permissionsGranted = true;
       });
     } else {
       // Handle the case where user denies permission
       setState(() {
-        _arStatus = "Location and Camera permissions are required.";
+        _arStatus =
+            "Location, Camera, and Activity Recognition permissions are required.";
       });
     }
   }

@@ -2,7 +2,7 @@
 
 ![Work in Progress](https://img.shields.io/badge/status-work%20in%20progress-yellow)
 
-A Flutter application designed to achieve centimeter-level relative precision and trajectory smoothness by fusing **GNSS (Global Navigation Satellite System)** data with **Visual Inertial Odometry (VIO)** from Google ARCore and **Magnetic Heading**
+A Flutter application designed to achieve centimeter-level relative precision and trajectory smoothness by fusing **GNSS (Global Navigation Satellite System)** data with **Visual Inertial Odometry (VIO)** from Google ARCore, **Magnetic Heading**, and **Hardware Step Detection**.
 
 This project uses a custom Kalman Filter to bridge the gap between slow, noisy satellite updates with high-frequency visual tracking data. This results in a **jitter-free** and **continuous path**.
 
@@ -21,6 +21,7 @@ This project now includes **Google ARCore Geospatial API** integration, allowing
     * **ARCore:** Precise relative distance (Visual Odometry).
     * **Magnetometer:** Real-time True North heading
     * **VPS:**  High-precision global localization.
+    * **Pedometer:** Hardware step detection fallback for when AR tracking is unavailable (e.g., in low light or featureless areas).
 
 * **Geospatial Alignment (VPS):**
     * **Refine Location:** One-click check to localize against Google Earth data.
@@ -40,16 +41,16 @@ This project now includes **Google ARCore Geospatial API** integration, allowing
 
 * **Real-time Dashboard:** Displays raw GPS data, AR relative displacement, and the final fused coordinates side-by-side.
 
-* **Permissions Handling:** Manages run-time requests for Camera (AR) and Location (Fine/Coarse) permissions.
+* **Permissions Handling:** Manages run-time requests for Camera (AR), Location (Fine/Coarse), and Activity Recognition permissions.
 
 ## 🛠 Architecture
 
 The app operates using a Predict-Update cycle:
 
 1.  **Prediction (High Frequency):**
-    * **Distance:** The native Android layer captures camera motion (`TrackingState` and `Pose`) and sends the relative delta to Flutter.
+    * **Distance:** The native Android layer captures camera motion (`TrackingState` and `Pose`) and sends the relative delta to Flutter. If AR tracking is lost, the system gracefully falls back to Android's hardware `TYPE_STEP_DETECTOR` to estimate distance using stride length.
     * **Direction:** `flutter_compass` provides the device's absolute bearing (True North).
-    * **Logic:** The Kalman Filter projects the AR distance along the Compass heading to predict the new coordinate.
+    * **Logic:** The Kalman Filter projects the distance (from AR or Steps) along the Compass heading to predict the new coordinate.
 
 2. **Update (Lower Frequency):**
     * **GPS:** The `geolocator` plugin provides absolute GPS coordinates to correct the predicted state.
@@ -58,17 +59,17 @@ The app operates using a Predict-Update cycle:
 ## 📦 Tech Stack
 * **Frontend:** Flutter (Dart)
 * **Native Module:** Kotlin (Android)
-* **AR Engine:** Google ARCore SDK (via `GLSurfaceView` and custom Renderer and Geospatial API enabled)
+* **AR Engine:** Google ARCore SDK (via `GLSurfaceView`, custom Renderer, and Geospatial API)
 * **Mapping:** `flutter_map` & `latlong2`
-* **Sensors:** `flutter_compass` (Magnetometer), `geolocator` (GNSS)
+* **Sensors:** `flutter_compass` (Magnetometer), `geolocator` (GNSS), Android `TYPE_STEP_DETECTOR`
 * **Math:** `vector_math_64`
 
 ## 📋 Prerequisites
 * **Hardware:** An Android device that supports **Google ARCore** (Google Play Services for AR).
-* **OS:** Android 7.0 (Nougat) or later.
+* **OS:** Android 10.0 (API level 29) or later (required for Activity Recognition permissions).
 * **Environment:** Flutter SDK installed.
 
-Note: This project currently supports **Android only**. The iOS implementation is a placeholder stub,
+Note: This project currently supports **Android only**.
 
 ## ⚙️ Installation
 
@@ -107,11 +108,11 @@ Note: This project currently supports **Android only**. The iOS implementation i
 
 ## 📱 Usage
 
-1. **Grant Permissions:** Accept Camera (AR), Location, and Internet permissions.
+1. **Grant Permissions:** Accept Camera (AR), Location, and Physical Activity permissions.
 
 2. **Initialization:** Wait for a GPS fix to initialize the map center.
     
-3. **Tracking:** Walk normally. The path will be smooth (AR) but geographically approximate (GPS).
+3. **Tracking:** Walk normally. The path will be smooth (AR) but geographically approximate (GPS). If the camera is covered, it will fall back to pedometer tracking.
 
 4. **Refine (VPS):** If you notice the map path is offset from reality, press the **Refine/Explore** button.
 
@@ -126,7 +127,7 @@ lib/
 ├── main.dart                 # Main Flutter UI, Kalman Filter logic, and MethodChannel handling
 android/
 ├── app/src/main/kotlin/com/example/flutter_gps_ar_fusion_app/
-    ├── MainActivity.kt       # Registers the Native View Factory
+    ├── MainActivity.kt       # Registers Native View Factory and Step Sensor Listener
     ├── ArCoreView.kt         # The PlatformView wrapper
     ├── ArCoreViewFactory.kt  # Factory for creating the view
     ├── MyArRenderer.kt       # Handles AR session, camera frame updates, and pose extraction
@@ -139,6 +140,7 @@ android/
 * **Data Usage:** Checking VPS availability consumes mobile data.
 * **Quota & Cost:** The Geospatial API has free tier limits. Exceeding these may incur costs or limit usage. Monitor your usage in the Google Cloud Console.
 * **Magnetic Interference:** The compass can be affected by large metal objects (cars, steel beams), causing the path to temporarily skew.
+* **Stride Variability:** Pedometer fallback uses a fixed stride length, which may cause drift for users with significantly longer or shorter strides.
 * **Behavior:** VPS works best when the user points the camera at buildings or distinct skylines, whereas VIO tracking works best looking at the ground.
 
 ## 🤝 Contributing
