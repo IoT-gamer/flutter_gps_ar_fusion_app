@@ -5,6 +5,24 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+import java.util.Properties
+import java.io.FileInputStream
+
+// Create a helper function to read the properties safely
+fun getLocalProperty(key: String): String {
+    val properties = Properties()
+    val localPropertiesFile = rootProject.file("local.properties")
+    
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use { stream ->
+            properties.load(stream)
+        }
+    }
+    return properties.getProperty(key) ?: ""
+}
+
+val apiKey = getLocalProperty("AR_CORE_API_KEY")
+
 android {
     namespace = "com.example.flutter_gps_ar_fusion_app"
     compileSdk = flutter.compileSdkVersion
@@ -28,6 +46,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        manifestPlaceholders["AR_CORE_API_KEY"] = apiKey
     }
 
     buildTypes {

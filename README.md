@@ -89,7 +89,10 @@ Note: This project currently supports **Android only**. The iOS implementation i
     android:name="com.google.android.ar.API_KEY"
     android:value="your key here" />
     ```
-    * Or follow other secure methods to store API keys.
+    * Or add it to `android/local.properties` (this file should be in `.gitignore`)
+    ```
+    AR_CORE_API_KEY=your_key_here
+    ```
 
 3. **Install dependencies:**
     ```bash
