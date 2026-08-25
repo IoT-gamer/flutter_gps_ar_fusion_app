@@ -122,16 +122,25 @@ Note: This project currently supports **Android only**.
 
 ## 📂 Project Structure
 
-```
+```text
 lib/
-├── main.dart                 # Main Flutter UI, Kalman Filter logic, and MethodChannel handling
+├── main.dart                          # Application entry point and theme configuration
+├── algorithms/
+│   └── kalman_filter.dart             # Math-heavy state matrix and prediction logic
+├── cubit/
+│   ├── gps_fusion_cubit.dart          # Handles GPS streams, MethodChannels, and business logic
+│   └── gps_fusion_state.dart          # Immutable state data class for the UI
+├── models/
+│   └── kalman_position.dart           # Simple data class for fused coordinates
+├── screens/
+│   └── gps_fusion_screen.dart         # The declarative UI, map rendering, and BlocBuilders
 android/
 ├── app/src/main/kotlin/com/example/flutter_gps_ar_fusion_app/
-    ├── MainActivity.kt       # Registers Native View Factory and Step Sensor Listener
-    ├── ArCoreView.kt         # The PlatformView wrapper
-    ├── ArCoreViewFactory.kt  # Factory for creating the view
-    ├── MyArRenderer.kt       # Handles AR session, camera frame updates, and pose extraction
-    └── BackgroundRenderer.kt # Renders the camera feed to the GLSurface
+    ├── MainActivity.kt                # Registers Native View Factory and Step Sensor Listener
+    ├── ArCoreView.kt                  # The PlatformView wrapper
+    ├── ArCoreViewFactory.kt           # Factory for creating the view
+    ├── MyArRenderer.kt                # Handles AR session, camera frame updates, and pose extraction
+    └── BackgroundRenderer.kt          # Renders the camera feed to the GLSurface
 ```
 
 ## ⚠️ Known Limitations
