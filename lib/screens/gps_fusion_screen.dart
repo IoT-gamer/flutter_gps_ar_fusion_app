@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+
 import 'dart:io' show Platform;
 
 import '../cubit/gps_fusion_cubit.dart';
@@ -69,8 +70,7 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
                         ),
                         children: [
                           TileLayer(
-                            urlTemplate:
-                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           ),
                           if (state.pathHistory.isNotEmpty)
                             PolylineLayer(

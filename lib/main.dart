@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'cubit/gps_fusion_cubit.dart';
 import 'screens/gps_fusion_screen.dart';

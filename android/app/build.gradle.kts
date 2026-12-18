@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -25,16 +24,12 @@ val apiKey = getLocalProperty("AR_CORE_API_KEY")
 
 android {
     namespace = "com.example.flutter_gps_ar_fusion_app"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -59,11 +54,18 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+
 flutter {
     source = "../.."
 }
 
 dependencies {
-    implementation("com.google.ar:core:1.51.0")
+    implementation("com.google.ar:core:1.58.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
 }
