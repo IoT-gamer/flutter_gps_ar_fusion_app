@@ -20,7 +20,9 @@ fun getLocalProperty(key: String): String {
     return properties.getProperty(key) ?: ""
 }
 
-val apiKey = getLocalProperty("AR_CORE_API_KEY")
+val arApiKey = getLocalProperty("AR_CORE_API_KEY")
+val mapsApiKey = getLocalProperty("MAPS_API_KEY")
+
 
 android {
     namespace = "com.example.flutter_gps_ar_fusion_app"
@@ -42,7 +44,8 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        manifestPlaceholders["AR_CORE_API_KEY"] = apiKey
+        manifestPlaceholders["AR_CORE_API_KEY"] = arApiKey
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 
     buildTypes {

@@ -1,9 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-
 import 'dart:io' show Platform;
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../cubit/gps_fusion_cubit.dart';
 
@@ -15,27 +14,38 @@ class GpsFusionScreen extends StatefulWidget {
 }
 
 class _GpsFusionScreenState extends State<GpsFusionScreen> {
-  final MapController _mapController = MapController();
+  GoogleMapController? _mapController;
+
+  @override
+  void dispose() {
+    _mapController?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return BlocListener<GpsFusionCubit, GpsFusionState>(
       listenWhen: (previous, current) {
-        // Move camera if position changed or show a snackbar if requested
-        if (previous.fusedPosition != current.fusedPosition &&
-            current.fusedPosition != null) {
-          _mapController.move(
-            LatLng(
-              current.fusedPosition!.latitude,
-              current.fusedPosition!.longitude,
-            ),
-            18.0,
-          );
-        }
-        return previous.snackBarMessage != current.snackBarMessage &&
+        final positionChanged =
+            previous.fusedPosition != current.fusedPosition &&
+            current.fusedPosition != null;
+        final messageChanged =
+            previous.snackBarMessage != current.snackBarMessage &&
             current.snackBarMessage != null;
+        return positionChanged || messageChanged;
       },
       listener: (context, state) {
+        if (state.fusedPosition != null && _mapController != null) {
+          _mapController!.moveCamera(
+            CameraUpdate.newLatLng(
+              LatLng(
+                state.fusedPosition!.latitude,
+                state.fusedPosition!.longitude,
+              ),
+            ),
+          );
+        }
+
         if (state.snackBarMessage != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -43,13 +53,35 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
               backgroundColor: state.isErrorMessage ? Colors.red : Colors.green,
             ),
           );
-          context.read<GpsFusionCubit>().clearMessage(); // Reset message flag
+          context.read<GpsFusionCubit>().clearMessage();
         }
       },
       child: Scaffold(
         appBar: AppBar(title: const Text('Sensor Fusion GPS')),
         body: BlocBuilder<GpsFusionCubit, GpsFusionState>(
           builder: (context, state) {
+            final polylines = <Polyline>{
+              if (state.pathHistory.isNotEmpty)
+                Polyline(
+                  polylineId: const PolylineId('fused_path'),
+                  points: state.pathHistory,
+                  width: 4,
+                  color: Colors.blue,
+                ),
+            };
+
+            final markers = <Marker>{
+              if (state.fusedPosition != null)
+                Marker(
+                  markerId: const MarkerId('fused_position'),
+                  position: LatLng(
+                    state.fusedPosition!.latitude,
+                    state.fusedPosition!.longitude,
+                  ),
+                  icon: BitmapDescriptor.defaultMarker,
+                ),
+            };
+
             return Column(
               children: [
                 Expanded(flex: 2, child: _buildArView(state)),
@@ -57,51 +89,23 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
                   flex: 3,
                   child: Stack(
                     children: [
-                      FlutterMap(
-                        mapController: _mapController,
-                        options: MapOptions(
-                          initialCenter: state.fusedPosition != null
+                      GoogleMap(
+                        onMapCreated: (controller) {
+                          _mapController = controller;
+                        },
+                        initialCameraPosition: CameraPosition(
+                          target: state.fusedPosition != null
                               ? LatLng(
                                   state.fusedPosition!.latitude,
                                   state.fusedPosition!.longitude,
                                 )
                               : const LatLng(0, 0),
-                          initialZoom: 18.0,
+                          zoom: 18.0,
                         ),
-                        children: [
-                          TileLayer(
-                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                          ),
-                          if (state.pathHistory.isNotEmpty)
-                            PolylineLayer(
-                              polylines: [
-                                Polyline(
-                                  points: state.pathHistory,
-                                  strokeWidth: 4.0,
-                                  color: Colors.blue,
-                                ),
-                              ],
-                            ),
-                          if (state.fusedPosition != null)
-                            MarkerLayer(
-                              markers: [
-                                Marker(
-                                  point: LatLng(
-                                    state.fusedPosition!.latitude,
-                                    state.fusedPosition!.longitude,
-                                  ),
-                                  width: 20,
-                                  height: 20,
-                                  child: Container(
-                                    decoration: const BoxDecoration(
-                                      color: Colors.red,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ],
+                        polylines: polylines,
+                        markers: markers,
+                        zoomControlsEnabled: false,
+                        myLocationButtonEnabled: false,
                       ),
                       Positioned(
                         top: 10,

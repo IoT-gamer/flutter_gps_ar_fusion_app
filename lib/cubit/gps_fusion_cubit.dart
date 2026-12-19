@@ -5,7 +5,7 @@ import 'package:bloc/bloc.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:vector_math/vector_math_64.dart' as vector;
 
@@ -35,6 +35,11 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
   vector.Vector3? _lastArPosition;
   final double _fixedStrideLength = 0.75;
 
+  // UI State
+  double _currentHeading = 0.0;
+  DateTime _lastEmitTime = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _uiUpdateInterval = Duration(milliseconds: 250);
+
   Future<void> _initializeServices() async {
     await _requestPermissions();
     _startGpsUpdates();
@@ -46,7 +51,7 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
 
     _compassSubscription = FlutterCompass.events?.listen((event) {
       if (event.heading != null) {
-        emit(state.copyWith(currentHeading: event.heading!));
+        _currentHeading = event.heading!;
       }
     });
   }
@@ -162,13 +167,29 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
     }
   }
 
-  void _updatePathAndEmit({String? fallbackStatus, bool? isReadyOverride}) {
+  void _updatePathAndEmit({
+    String? fallbackStatus,
+    bool? isReadyOverride,
+    bool force = false,
+  }) {
+    final now = DateTime.now();
+    if (!force && now.difference(_lastEmitTime) < _uiUpdateInterval) {
+      return;
+    }
+    _lastEmitTime = now;
+
     final stateArray = _kalmanFilter.getState();
     final newPos = KalmanPosition(stateArray[0], stateArray[2]);
     final newLatLng = LatLng(stateArray[0], stateArray[2]);
 
-    final updatedPath = List<LatLng>.from(state.pathHistory)..add(newLatLng);
-    if (updatedPath.length > 1000) updatedPath.removeAt(0);
+    final updatedPath = List<LatLng>.from(state.pathHistory);
+    // Avoid duplicating identical points while stationary
+    if (updatedPath.isEmpty ||
+        (updatedPath.last.latitude - newLatLng.latitude).abs() > 1e-6 ||
+        (updatedPath.last.longitude - newLatLng.longitude).abs() > 1e-6) {
+      updatedPath.add(newLatLng);
+      if (updatedPath.length > 1000) updatedPath.removeAt(0);
+    }
 
     emit(
       state.copyWith(
@@ -190,11 +211,13 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
     emit(state.copyWith(isRefining: true));
 
     try {
-      final result = await _arChannel
-          .invokeMapMethod<String, dynamic>('refinePosition', {
-            'latitude': state.fusedPosition!.latitude,
-            'longitude': state.fusedPosition!.longitude,
-          });
+      final result = await _arChannel.invokeMapMethod<String, dynamic>(
+        'refinePosition',
+        {
+          'latitude': state.fusedPosition!.latitude,
+          'longitude': state.fusedPosition!.longitude,
+        },
+      );
 
       if (result != null) {
         final double newLat = result['latitude'];

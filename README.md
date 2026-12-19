@@ -19,8 +19,8 @@ This project now includes **Google ARCore Geospatial API** integration, allowing
 * **Sensor Fusion:** Combines three distinct data sources:
     * **GPS:** Absolute Position (Lat/Lon).
     * **ARCore:** Precise relative distance (Visual Odometry).
-    * **Magnetometer:** Real-time True North heading
-    * **VPS:**  High-precision global localization.
+    * **Magnetometer:** Real-time True North heading.
+    * **VPS:** High-precision global localization.
     * **Pedometer:** Hardware step detection fallback for when AR tracking is unavailable (e.g., in low light or featureless areas).
 
 * **Geospatial Alignment (VPS):**
@@ -31,7 +31,7 @@ This project now includes **Google ARCore Geospatial API** integration, allowing
     * **Trust GPS:** Rely more on satellite data (fixes drift, but adds jitter).
     * **Trust AR:** Rely more on visual odometry (smooth path, but susceptible to drift).
 
-* **Interactive Map Visualization:** Uses `flutter_map` (OpenStreetMap) to draw the user's path in real-time.
+* **Interactive Map Visualization:** Uses `google_maps_flutter` (Google Maps SDK for Android) to draw the user's path in real-time with throttled UI updates for smooth AR camera performance.
     * **Blue Line:** Represents the smooth, fused trajectory.
     * **Red Marker:** Represents the current estimated position.
 
@@ -43,11 +43,11 @@ This project now includes **Google ARCore Geospatial API** integration, allowing
 
 * **Permissions Handling:** Manages run-time requests for Camera (AR), Location (Fine/Coarse), and Activity Recognition permissions.
 
-## 🛠 Architecture
+## 🛠️ Architecture
 
 The app operates using a Predict-Update cycle:
 
-1.  **Prediction (High Frequency):**
+1. **Prediction (High Frequency):**
     * **Distance:** The native Android layer captures camera motion (`TrackingState` and `Pose`) and sends the relative delta to Flutter. If AR tracking is lost, the system gracefully falls back to Android's hardware `TYPE_STEP_DETECTOR` to estimate distance using stride length.
     * **Direction:** `flutter_compass` provides the device's absolute bearing (True North).
     * **Logic:** The Kalman Filter projects the distance (from AR or Steps) along the Compass heading to predict the new coordinate.
@@ -60,14 +60,14 @@ The app operates using a Predict-Update cycle:
 * **Frontend:** Flutter (Dart)
 * **Native Module:** Kotlin (Android)
 * **AR Engine:** Google ARCore SDK (via `GLSurfaceView`, custom Renderer, and Geospatial API)
-* **Mapping:** `flutter_map` & `latlong2`
+* **Mapping:** `google_maps_flutter`
 * **Sensors:** `flutter_compass` (Magnetometer), `geolocator` (GNSS), Android `TYPE_STEP_DETECTOR`
 * **Math:** `vector_math_64`
 
 ## 📋 Prerequisites
 * **Hardware:** An Android device that supports **Google ARCore** (Google Play Services for AR).
 * **OS:** Android 10.0 (API level 29) or later (required for Activity Recognition permissions).
-* **Environment:** Flutter SDK installed.
+* **Environment:** Flutter SDK installed (Dart SDK >= 3.14.3).
 
 Note: This project currently supports **Android only**.
 
@@ -81,20 +81,19 @@ Note: This project currently supports **Android only**.
 
 2. **Configure API Key:**
 
-    * Required for VPS functionality option.
+    * Enable both **Maps SDK for Android** (required for map rendering) and **ARCore API** (required for VPS functionality) in the [Google Cloud Console](https://console.cloud.google.com/).
 
-    * [Add your Google Cloud API Key with ARCore API enabled](https://developers.google.com/ar/develop/java/geospatial/enable#enable_the_arcore_api) to your `AndroidManifest.xml`.
-    * for testing, you can add it directly inside the `<application>` tag: 
-    ```xml
-    <meta-data
-    android:name="com.google.android.ar.API_KEY"
-    android:value="your key here" />
-    ```
-    * Or add it to `android/local.properties` (this file should be in `.gitignore`)
-    ```
-    AR_CORE_API_KEY=your_key_here
-    ```
+    * Add the `<meta-data>` entries inside the `<application>` tag in `android/app/src/main/AndroidManifest.xml` using Gradle manifest placeholders:
+        ```XML
+        <meta-data
+            android:name="com.google.android.ar.API_KEY"
+            android:value="${AR_CORE_API_KEY}" />
 
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+        ```
+    * Add your keys to android/local.properties (this file should be in .gitignore):
 3. **Install dependencies:**
     ```bash
     flutter pub get
@@ -146,14 +145,14 @@ android/
 ## ⚠️ Known Limitations
 
 * **VPS Availability:** VPS only works in areas covered by Google Street View. Indoor support is limited.
-* **Data Usage:** Checking VPS availability consumes mobile data.
-* **Quota & Cost:** The Geospatial API has free tier limits. Exceeding these may incur costs or limit usage. Monitor your usage in the Google Cloud Console.
+* **Data Usage:** Loading Google Maps tiles and checking VPS availability consumes mobile data.
+* **Quota & Cost:** Both the Maps SDK for Android and ARCore Geospatial API have free tier limits. Exceeding these may incur costs or limit usage. Monitor your usage in the Google Cloud Console.
 * **Magnetic Interference:** The compass can be affected by large metal objects (cars, steel beams), causing the path to temporarily skew.
 * **Stride Variability:** Pedometer fallback uses a fixed stride length, which may cause drift for users with significantly longer or shorter strides.
 * **Behavior:** VPS works best when the user points the camera at buildings or distinct skylines, whereas VIO tracking works best looking at the ground.
 
-## 🤝 Contributing
-Contributions are welcome! Please feel free to submit a Pull Request.
+## 🙋 Feedback & Issues
+Found a bug or have a feature request? Please open an issue to let us know!
 
 ## 📜 License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details
