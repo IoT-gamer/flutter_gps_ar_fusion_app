@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:bloc/bloc.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_compass/flutter_compass.dart';
 import 'package:geolocator/geolocator.dart';
@@ -10,6 +13,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:vector_math/vector_math_64.dart' as vector;
 
 import '../algorithms/kalman_filter.dart';
+import '../models/coordinate_log_entry.dart';
 import '../models/kalman_position.dart';
 
 part 'gps_fusion_state.dart';
@@ -35,10 +39,17 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
   vector.Vector3? _lastArPosition;
   final double _fixedStrideLength = 0.75;
 
-  // UI State
+  // Throttling & internal heading to avoid flooding Google Maps PlatformView
   double _currentHeading = 0.0;
   DateTime _lastEmitTime = DateTime.fromMillisecondsSinceEpoch(0);
   static const _uiUpdateInterval = Duration(milliseconds: 250);
+
+  // Coordinate log buffer and rate limiting
+  final List<CoordinateLogEntry> _loggedCoordinates = [];
+  DateTime _lastLogTime = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _logInterval = Duration(seconds: 1); // 1 Hz (adjust as needed)
+  static const double _minLogDistanceMeters =
+      0.5; // Set to 0.0 to disable distance filtering
 
   Future<void> _initializeServices() async {
     await _requestPermissions();
@@ -96,12 +107,15 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
               newStatus = "Kalman Initialized. Waiting for AR updates...";
             }
 
+            _recordCoordinate(position.latitude, position.longitude, 'gps');
+
             emit(
               state.copyWith(
                 fusedPosition: KalmanPosition(
                   position.latitude,
                   position.longitude,
                 ),
+                loggedPointCount: _loggedCoordinates.length,
                 arStatus: newStatus,
               ),
             );
@@ -111,19 +125,27 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
               lon: position.longitude,
               accuracy: position.accuracy,
             );
-            _updatePathAndEmit(fallbackStatus: null);
+            _updatePathAndEmit(
+              source: 'gps',
+              fallbackStatus: null,
+              force: true,
+            );
           }
         });
   }
 
   void _handleStepDetected() {
     if (!_isKalmanInitialized) return;
-    double headingRad = (pi / 180.0) * state.currentHeading;
+    double headingRad = (pi / 180.0) * _currentHeading;
     final deltaNorth = _fixedStrideLength * cos(headingRad);
     final deltaEast = _fixedStrideLength * sin(headingRad);
 
     _kalmanFilter.predict(deltaNorth: deltaNorth, deltaEast: deltaEast);
-    _updatePathAndEmit(fallbackStatus: "Fallback: Pedometer Tracking");
+    _updatePathAndEmit(
+      source: 'pedometer',
+      fallbackStatus: "Fallback: Pedometer Tracking",
+      force: true,
+    );
   }
 
   Future<void> _onPlatformChannelMessage(MethodCall call) async {
@@ -131,8 +153,9 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
       final List<double>? translation = call.arguments?.cast<double>();
       if (translation == null ||
           translation.length < 3 ||
-          !_isKalmanInitialized)
+          !_isKalmanInitialized) {
         return;
+      }
 
       final currentArPosition = vector.Vector3(
         translation[0],
@@ -142,12 +165,13 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
 
       if (_lastArPosition != null) {
         final distanceMoved = currentArPosition.distanceTo(_lastArPosition!);
-        double headingRad = (pi / 180.0) * state.currentHeading;
+        double headingRad = (pi / 180.0) * _currentHeading;
         final deltaNorth = distanceMoved * cos(headingRad);
         final deltaEast = distanceMoved * sin(headingRad);
 
         _kalmanFilter.predict(deltaNorth: deltaNorth, deltaEast: deltaEast);
         _updatePathAndEmit(
+          source: 'ar',
           fallbackStatus: "AR Tracking Active",
           isReadyOverride: true,
         );
@@ -167,7 +191,47 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
     }
   }
 
+  void _recordCoordinate(
+    double lat,
+    double lon,
+    String source, {
+    bool force = false,
+  }) {
+    if (!state.isLogging) return;
+
+    final now = DateTime.now();
+    if (!force && now.difference(_lastLogTime) < _logInterval) {
+      return;
+    }
+
+    if (!force && _minLogDistanceMeters > 0 && _loggedCoordinates.isNotEmpty) {
+      final last = _loggedCoordinates.last;
+      final movedMeters = Geolocator.distanceBetween(
+        last.latitude,
+        last.longitude,
+        lat,
+        lon,
+      );
+      if (movedMeters < _minLogDistanceMeters) {
+        return;
+      }
+    }
+
+    _lastLogTime = now;
+    _loggedCoordinates.add(
+      CoordinateLogEntry(
+        timestamp: now,
+        latitude: lat,
+        longitude: lon,
+        heading: _currentHeading,
+        arTrustLevel: state.arTrustLevel,
+        source: source,
+      ),
+    );
+  }
+
   void _updatePathAndEmit({
+    required String source,
     String? fallbackStatus,
     bool? isReadyOverride,
     bool force = false,
@@ -183,7 +247,6 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
     final newLatLng = LatLng(stateArray[0], stateArray[2]);
 
     final updatedPath = List<LatLng>.from(state.pathHistory);
-    // Avoid duplicating identical points while stationary
     if (updatedPath.isEmpty ||
         (updatedPath.last.latitude - newLatLng.latitude).abs() > 1e-6 ||
         (updatedPath.last.longitude - newLatLng.longitude).abs() > 1e-6) {
@@ -191,10 +254,13 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
       if (updatedPath.length > 1000) updatedPath.removeAt(0);
     }
 
+    _recordCoordinate(stateArray[0], stateArray[2], source);
+
     emit(
       state.copyWith(
         fusedPosition: newPos,
         pathHistory: updatedPath,
+        loggedPointCount: _loggedCoordinates.length,
         arStatus: fallbackStatus ?? state.arStatus,
         isReady: isReadyOverride ?? state.isReady,
       ),
@@ -231,11 +297,13 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
         );
 
         final newPos = KalmanPosition(newLat, newLon);
+        _recordCoordinate(newLat, newLon, 'vps', force: true);
 
         emit(
           state.copyWith(
             isRefining: false,
             fusedPosition: newPos,
+            loggedPointCount: _loggedCoordinates.length,
             arStatus: "VPS Locked! Accuracy: ${accuracy.toStringAsFixed(1)}m",
             snackBarMessage:
                 "Updated Position via VPS (Acc: ${accuracy.toStringAsFixed(1)}m)",
@@ -249,6 +317,90 @@ class GpsFusionCubit extends Cubit<GpsFusionState> {
           isRefining: false,
           arStatus: "VPS Error: ${e.message}",
           snackBarMessage: "VPS Failed: ${e.message}",
+          isErrorMessage: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> toggleLogging() async {
+    if (!state.isLogging) {
+      _loggedCoordinates.clear();
+      _lastLogTime = DateTime.fromMillisecondsSinceEpoch(0);
+      emit(
+        state.copyWith(
+          isLogging: true,
+          loggedPointCount: 0,
+          snackBarMessage: 'Coordinate logging started.',
+          isErrorMessage: false,
+        ),
+      );
+      return;
+    }
+
+    print("Stopping coordinate logging...");
+    emit(state.copyWith(isLogging: false));
+
+    if (_loggedCoordinates.isEmpty) {
+      emit(
+        state.copyWith(
+          snackBarMessage: 'Logging stopped. No coordinates recorded.',
+          isErrorMessage: false,
+        ),
+      );
+      return;
+    }
+
+    await _saveLogToJson();
+  }
+
+  Future<void> _saveLogToJson() async {
+    try {
+      final now = DateTime.now().toUtc();
+      final payload = {
+        'exported_at': now.toIso8601String(),
+        'point_count': _loggedCoordinates.length,
+        'coordinates': _loggedCoordinates.map((e) => e.toJson()).toList(),
+      };
+
+      final jsonString = const JsonEncoder.withIndent('  ').convert(payload);
+      final Uint8List bytes = Uint8List.fromList(utf8.encode(jsonString));
+
+      final safeTimestamp = now
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .split('.')
+          .first;
+      final fileName = 'gps_ar_log_$safeTimestamp.json';
+
+      final Uri? savedPath = await FilePicker.saveFile(
+        dialogTitle: 'Save Coordinate Log',
+        fileName: fileName,
+        allowedExtensions: ['json'],
+        bytes: bytes,
+      );
+
+      if (savedPath == null) {
+        emit(
+          state.copyWith(
+            snackBarMessage:
+                'Save cancelled (${_loggedCoordinates.length} points kept in memory).',
+            isErrorMessage: false,
+          ),
+        );
+      } else {
+        emit(
+          state.copyWith(
+            snackBarMessage:
+                'Saved ${_loggedCoordinates.length} points to $fileName',
+            isErrorMessage: false,
+          ),
+        );
+      }
+    } catch (e) {
+      emit(
+        state.copyWith(
+          snackBarMessage: 'Failed to save log: $e',
           isErrorMessage: true,
         ),
       );

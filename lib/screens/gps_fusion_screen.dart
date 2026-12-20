@@ -1,5 +1,9 @@
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,7 +61,42 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
         }
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Sensor Fusion GPS')),
+        appBar: AppBar(
+          title: const Text('Sensor Fusion GPS'),
+          actions: [
+            BlocBuilder<GpsFusionCubit, GpsFusionState>(
+              buildWhen: (prev, curr) =>
+                  prev.isLogging != curr.isLogging ||
+                  prev.loggedPointCount != curr.loggedPointCount,
+              builder: (context, state) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8.0),
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        context.read<GpsFusionCubit>().toggleLogging(),
+                    icon: Icon(
+                      state.isLogging
+                          ? Icons.stop_circle
+                          : Icons.fiber_manual_record,
+                      color: state.isLogging
+                          ? Colors.red
+                          : Colors.grey.shade700,
+                    ),
+                    label: Text(
+                      state.isLogging
+                          ? 'Stop (${state.loggedPointCount})'
+                          : 'Log',
+                      style: TextStyle(
+                        color: state.isLogging ? Colors.red : null,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
         body: BlocBuilder<GpsFusionCubit, GpsFusionState>(
           builder: (context, state) {
             final polylines = <Polyline>{
@@ -150,7 +189,31 @@ class _GpsFusionScreenState extends State<GpsFusionScreen> {
     if (!state.permissionsGranted) {
       return const Center(child: Text("Waiting for permissions..."));
     }
-    if (Platform.isAndroid) return const AndroidView(viewType: 'arcore_view');
+    if (Platform.isAndroid) {
+      return PlatformViewLink(
+        viewType: 'arcore_view',
+        surfaceFactory: (context, controller) {
+          return AndroidViewSurface(
+            controller: controller as AndroidViewController,
+            gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{},
+            hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+          );
+        },
+        onCreatePlatformView: (params) {
+          return PlatformViewsService.initExpensiveAndroidView(
+              id: params.id,
+              viewType: 'arcore_view',
+              layoutDirection: TextDirection.ltr,
+              creationParamsCodec: const StandardMessageCodec(),
+              onFocus: () {
+                params.onFocusChanged(true);
+              },
+            )
+            ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+            ..create();
+        },
+      );
+    }
     if (Platform.isIOS) return const UiKitView(viewType: 'arkit_view');
     return const Center(child: Text("AR not supported on this platform"));
   }

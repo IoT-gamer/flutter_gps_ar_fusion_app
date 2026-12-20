@@ -6,7 +6,7 @@ A Flutter application designed to achieve centimeter-level relative precision an
 
 This project uses a custom Kalman Filter to bridge the gap between slow, noisy satellite updates with high-frequency visual tracking data. This results in a **jitter-free** and **continuous path**.
 
-The application visualizes this "jitter-free" path on an interactive map.
+The application visualizes this "jitter-free" path on an interactive map and supports recording and exporting timestamped coordinate logs to JSON.
 
 This project now includes **Google ARCore Geospatial API** integration, allowing for global localization (VPS) to correct drift using Google Street View data.
 
@@ -31,19 +31,24 @@ This project now includes **Google ARCore Geospatial API** integration, allowing
     * **Trust GPS:** Rely more on satellite data (fixes drift, but adds jitter).
     * **Trust AR:** Rely more on visual odometry (smooth path, but susceptible to drift).
 
+* **Coordinate Logging & JSON Export:**
+    * **One-Tap Toggle:** Start and stop trajectory recording from the AppBar with a live point counter.
+    * **Rate & Distance Throttling:** Logs fused coordinates at a configurable interval (default 1 Hz) and minimum displacement threshold (default 0.5 m) to keep files compact while still forcing immediate capture of discrete VPS fixes.
+    * **Scoped Storage Export:** Saves structured `.json` logs (timestamp, latitude, longitude, heading, trust level, and update source: `gps`, `ar`, `pedometer`, or `vps`) to a user-selected directory via `file_picker`.
+
 * **Interactive Map Visualization:** Uses `google_maps_flutter` (Google Maps SDK for Android) to draw the user's path in real-time with throttled UI updates for smooth AR camera performance.
     * **Blue Line:** Represents the smooth, fused trajectory.
     * **Red Marker:** Represents the current estimated position.
 
 * **Custom Kalman Filter:** Implements a 4-state Kalman filter (Latitude, Longitude, Velocity North, Velocity East) to merge data sources intelligently.
 
-* **Native ARCore Integration:** Uses a custom Android Platform View (`ArCoreView`) enabling `GeospatialMode` for advanced tracking.
+* **Native ARCore Integration:** Uses a custom Android Platform View (`ArCoreView`) rendered via Hybrid Composition with full Activity lifecycle (`onPause`/`onResume`) forwarding and `GeospatialMode` enabled.
 
 * **Real-time Dashboard:** Displays raw GPS data, AR relative displacement, and the final fused coordinates side-by-side.
 
 * **Permissions Handling:** Manages run-time requests for Camera (AR), Location (Fine/Coarse), and Activity Recognition permissions.
 
-## 🛠️ Architecture
+## 🛠 Architecture
 
 The app operates using a Predict-Update cycle:
 
@@ -57,10 +62,11 @@ The app operates using a Predict-Update cycle:
     * **VPS (On Demand):** The user triggers a "Refine" action. The app queries the ARCore Geospatial API. If the camera recognizes the surroundings (via Street View), the Kalman Filter is hard-reset to this high-accuracy position.
 
 ## 📦 Tech Stack
-* **Frontend:** Flutter (Dart)
+* **Frontend:** Flutter (Dart), `flutter_bloc` (Cubit state management)
 * **Native Module:** Kotlin (Android)
 * **AR Engine:** Google ARCore SDK (via `GLSurfaceView`, custom Renderer, and Geospatial API)
 * **Mapping:** `google_maps_flutter`
+* **Data Export:** `file_picker` (JSON via Android Storage Access Framework)
 * **Sensors:** `flutter_compass` (Magnetometer), `geolocator` (GNSS), Android `TYPE_STEP_DETECTOR`
 * **Math:** `vector_math_64`
 
@@ -113,9 +119,11 @@ Note: This project currently supports **Android only**.
     
 3. **Tracking:** Walk normally. The path will be smooth (AR) but geographically approximate (GPS). If the camera is covered, it will fall back to pedometer tracking.
 
-4. **Refine (VPS):** If you notice the map path is offset from reality, press the **Refine/Explore** button.
+4. **Log Coordinates:** Tap **Log** in the AppBar to begin recording fused coordinates. Tap **Stop** to finish the session and choose where to save the `.json` file.
 
-5.  **Tuning:** Use the slider at the bottom of the screen:
+5. **Refine (VPS):** If you notice the map path is offset from reality, press the **Refine/Explore** button.
+
+6.  **Tuning:** Use the slider at the bottom of the screen:
     * **Slide Left (Trust GPS):** Use this if the blue line is drifting through buildings. The path will snap to the raw GPS points.
     * **Slide Right (Trust AR):** Use this if the GPS is jittering wildly. The path will become very smooth but may drift over long distances.
 
@@ -132,13 +140,13 @@ lib/
 ├── models/
 │   └── kalman_position.dart           # Simple data class for fused coordinates
 ├── screens/
+    ├── coordinate_log_entry.dart      # Serializable coordinate log record for JSON export
 │   └── gps_fusion_screen.dart         # The declarative UI, map rendering, and BlocBuilders
 android/
 ├── app/src/main/kotlin/com/example/flutter_gps_ar_fusion_app/
-    ├── MainActivity.kt                # Registers Native View Factory and Step Sensor Listener
-    ├── ArCoreView.kt                  # The PlatformView wrapper
-    ├── ArCoreViewFactory.kt           # Factory for creating the view
-    ├── MyArRenderer.kt                # Handles AR session, camera frame updates, and pose extraction
+    ├── MainActivity.kt                # Registers Native View Factory, Step Sensor, and lifecycle forwarding
+    ├── ArCoreView.kt                  # PlatformView wrapper, GLSurfaceView, and MyArRenderer
+    ├── ArCoreViewFactory.kt           # Factory for creating and tracking the active ArCoreView
     └── BackgroundRenderer.kt          # Renders the camera feed to the GLSurface
 ```
 

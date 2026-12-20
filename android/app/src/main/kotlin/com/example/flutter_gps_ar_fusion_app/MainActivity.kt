@@ -9,23 +9,23 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity: FlutterActivity() {
-    
-    private lateinit var sensorManager: SensorManager
-    private var stepDetector: android.hardware.Sensor? = null
-    private var sensorChannel: MethodChannel? = null
+class MainActivity : FlutterActivity() {
 
-    // Create a dedicated listener object with fully qualified names
-    private val stepListener = object : android.hardware.SensorEventListener {
-        override fun onSensorChanged(event: android.hardware.SensorEvent?) {
-            if (event?.sensor?.type == android.hardware.Sensor.TYPE_STEP_DETECTOR) {
+    private lateinit var sensorManager: SensorManager
+    private var stepDetector: Sensor? = null
+    private var sensorChannel: MethodChannel? = null
+    private var arCoreViewFactory: ArCoreViewFactory? = null
+
+    private val stepListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            if (event?.sensor?.type == Sensor.TYPE_STEP_DETECTOR) {
                 runOnUiThread {
                     sensorChannel?.invokeMethod("onStepDetected", null)
                 }
             }
         }
 
-        override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
             // Not needed for the step detector
         }
     }
@@ -33,31 +33,41 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        // This is the string that MUST match the Flutter code 
         val viewType = "arcore_view"
-        
-        // Get the BinaryMessenger
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
-        // Register the factory
+        arCoreViewFactory = ArCoreViewFactory(messenger, this)
         flutterEngine.platformViewsController.registry.registerViewFactory(
             viewType,
-            ArCoreViewFactory(messenger, this)
+            arCoreViewFactory!!
         )
 
-        sensorChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.example.flutter_high_accuracy_gps_app/sensors")
+        sensorChannel = MethodChannel(
+            messenger,
+            "com.example.flutter_high_accuracy_gps_app/sensors"
+        )
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        stepDetector = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_STEP_DETECTOR)
+        stepDetector = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
 
-        // Register the listener if the hardware sensor is available
         stepDetector?.let {
             sensorManager.registerListener(stepListener, it, SensorManager.SENSOR_DELAY_FASTEST)
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        arCoreViewFactory?.onResume()
+    }
+
+    override fun onPause() {
+        arCoreViewFactory?.onPause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        // Unregister the specific listener cleanly
-        sensorManager.unregisterListener(stepListener)
+        if (::sensorManager.isInitialized) {
+            sensorManager.unregisterListener(stepListener)
+        }
     }
 }

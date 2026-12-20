@@ -7,17 +7,36 @@ import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 
-/**
- * The factory responsible for creating new ArCoreView instances.
- */
 class ArCoreViewFactory(
     private val messenger: BinaryMessenger,
     private val activity: Activity
 ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
 
+    private var activeView: ArCoreView? = null
+
     override fun create(context: Context?, viewId: Int, args: Any?): PlatformView {
         val creationParams = args as Map<String?, Any?>?
-        // Pass the activity to the ArCoreView
-        return ArCoreView(context!!, activity, viewId, messenger, creationParams)
+        val view = ArCoreView(
+            context = context!!,
+            activity = activity,
+            viewId = viewId,
+            messenger = messenger,
+            creationParams = creationParams,
+            onDisposed = { disposedView ->
+                if (activeView === disposedView) {
+                    activeView = null
+                }
+            }
+        )
+        activeView = view
+        return view
+    }
+
+    fun onResume() {
+        activeView?.onResume()
+    }
+
+    fun onPause() {
+        activeView?.onPause()
     }
 }

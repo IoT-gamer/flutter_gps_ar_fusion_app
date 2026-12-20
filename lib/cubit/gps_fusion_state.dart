@@ -9,6 +9,8 @@ class GpsFusionState {
   final bool isRefining;
   final double currentHeading;
   final bool isReady;
+  final bool isLogging;
+  final int loggedPointCount;
   final String? snackBarMessage;
   final bool isErrorMessage;
 
@@ -21,6 +23,8 @@ class GpsFusionState {
     this.isRefining = false,
     this.currentHeading = 0.0,
     this.isReady = false,
+    this.isLogging = false,
+    this.loggedPointCount = 0,
     this.snackBarMessage,
     this.isErrorMessage = false,
   });
@@ -34,9 +38,11 @@ class GpsFusionState {
     bool? isRefining,
     double? currentHeading,
     bool? isReady,
+    bool? isLogging,
+    int? loggedPointCount,
     String? snackBarMessage,
     bool? isErrorMessage,
-    bool clearMessage = false, // Helper to clear one-time UI messages
+    bool clearMessage = false,
   }) {
     return GpsFusionState(
       permissionsGranted: permissionsGranted ?? this.permissionsGranted,
@@ -47,6 +53,8 @@ class GpsFusionState {
       isRefining: isRefining ?? this.isRefining,
       currentHeading: currentHeading ?? this.currentHeading,
       isReady: isReady ?? this.isReady,
+      isLogging: isLogging ?? this.isLogging,
+      loggedPointCount: loggedPointCount ?? this.loggedPointCount,
       snackBarMessage: clearMessage
           ? null
           : (snackBarMessage ?? this.snackBarMessage),
